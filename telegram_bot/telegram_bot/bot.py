@@ -1,6 +1,8 @@
 import os
+import threading
 import requests
 import telebot
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
 OWNER_ID = os.getenv("TELEGRAM_OWNER_ID")
@@ -12,17 +14,36 @@ if not TOKEN:
 
 bot = telebot.TeleBot(TOKEN)
 
+class HealthHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"XMAHI BABY is running!")
+
+    def log_message(self, *args):
+        pass
+
+def start_server():
+    port = int(os.environ.get("PORT", 10000))
+    server = HTTPServer(("0.0.0.0", port), HealthHandler)
+    server.serve_forever()
+
 def owner(message):
     return str(message.from_user.id) == str(OWNER_ID)
 
 def api(method, path, data=None):
-    return requests.request(
+    if not API or not SECRET:
+        raise ValueError("WhatsApp API settings missing")
+
+    response = requests.request(
         method,
         API + path,
         json=data,
         headers={"x-control-secret": SECRET},
         timeout=30
-    ).json()
+    )
+    response.raise_for_status()
+    return response.json()
 
 @bot.message_handler(commands=["start", "menu", "help"])
 def start(message):
@@ -46,8 +67,7 @@ def pair(message):
         return
     try:
         number = message.text.split(maxsplit=1)[1]
-        result = api("POST", "/pair", {"phone": number})
-        bot.reply_to(message, str(result))
+        bot.reply_to(message, str(api("POST", "/pair", {"phone": number})))
     except Exception as e:
         bot.reply_to(message, f"Error: {e}")
 
@@ -65,8 +85,7 @@ def status(message):
     if not owner(message):
         return
     try:
-        result = api("GET", "/status")
-        bot.reply_to(message, str(result))
+        bot.reply_to(message, str(api("GET", "/status")))
     except Exception as e:
         bot.reply_to(message, f"Error: {e}")
 
@@ -75,10 +94,10 @@ def send(message):
     if not owner(message):
         return
     try:
-        number, text = message.text.split(maxsplit=1)[1].split("|", 1)
+        number, msg = message.text.split(maxsplit=1)[1].split("|", 1)
         result = api("POST", "/send", {
             "phone": number.strip(),
-            "text": text.strip()
+            "text": msg.strip()
         })
         bot.reply_to(message, str(result))
     except Exception as e:
@@ -93,5 +112,7 @@ def disconnect(message):
     except Exception as e:
         bot.reply_to(message, f"Error: {e}")
 
-print("XMAHI BABY Started!")
-bot.infinity_polling()
+if __name__ == "__main__":
+    threading.Thread(target=start_server, daemon=True).start()
+    print("XMAHI BABY Started!")
+    bot.infinity_polling(skip_pending=True)
