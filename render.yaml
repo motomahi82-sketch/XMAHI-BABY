@@ -9,7 +9,7 @@ services:
       - key: CONTROL_SECRET
         sync: false
 
-  - type: worker
+  - type: web
     name: xmahi-telegram
     runtime: python
     plan: free
